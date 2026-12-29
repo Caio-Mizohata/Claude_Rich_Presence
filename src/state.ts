@@ -1,15 +1,16 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
+import { connect, createServer, type Server } from "node:net";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Session } from "./models/session.ts";
 
 export const DATA_DIR = join(homedir(), ".claude", "rich-presence");
 const SESSIONS_DIR = join(DATA_DIR, "sessions");
-export const LOCK_PIPE = "\\\\.\\pipe\\claude-rich-presence";
-
+// Trava de instância única: named pipe no Windows, socket Unix nos demais.
+export const LOCK_PIPE =
+  process.platform === "win32" ? "\\\\.\\pipe\\claude-rich-presence" : join(DATA_DIR, "daemon.sock");
 
 const file = (id: string) => join(SESSIONS_DIR, `${id.replace(/[^\w-]/g, "")}.json`);
 
@@ -47,22 +48,49 @@ export function listSessions(): Session[] {
   }
 }
 
-/** Inicia o daemon se ninguém estiver ouvindo no pipe de instância única. */
-export function ensureDaemon(): Promise<void> {
+/** Diz se há alguém ouvindo no pipe. */
+function isListening(path: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const probe = connect(LOCK_PIPE, () => {
+    const probe = connect(path, () => {
       probe.end();
-      resolve();
+      resolve(true);
     });
-    probe.on("error", () => {
-      spawn(process.execPath, [fileURLToPath(new URL("./daemon.ts", import.meta.url))], {
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true,
-      }).unref();
-      resolve();
-    });
+    probe.on("error", () => resolve(false));
   });
+}
+
+function listen(path: string): Promise<Server> {
+  return new Promise((resolve, reject) => {
+    const server = createServer((socket) => socket.on("error", () => {}).end());
+    server.once("error", reject);
+    server.listen(path, () => resolve(server));
+  });
+}
+
+/**
+ * Ocupa o pipe de instância única. Retorna undefined se outro processo já o ocupa.
+ * Um socket Unix continua no disco se o processo é morto; nesse caso ele é removido.
+ */
+export async function acquireLock(path: string = LOCK_PIPE): Promise<Server | undefined> {
+  if (process.platform !== "win32") mkdirSync(dirname(path), { recursive: true });
+  try {
+    return await listen(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    if (process.platform === "win32" || (await isListening(path))) return undefined;
+    rmSync(path, { force: true });
+    return listen(path);
+  }
+}
+
+/** Inicia o daemon se ninguém estiver ouvindo no pipe de instância única. */
+export async function ensureDaemon(): Promise<void> {
+  if (await isListening(LOCK_PIPE)) return;
+  spawn(process.execPath, [fileURLToPath(new URL("./daemon.ts", import.meta.url))], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  }).unref();
 }
 
 export async function readStdin(): Promise<any> {

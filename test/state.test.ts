@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { after, beforeEach, test } from "node:test";
 // state.ts calcula DATA_DIR ao ser importado: a home falsa precisa vir antes.
 const home = mkdtempSync(join(tmpdir(), "rp-home-"));
 process.env.USERPROFILE = process.env.HOME = home;
-const { DATA_DIR, listSessions, readSession, removeSession, writeSession } = await import("../src/state.ts");
+const { acquireLock, DATA_DIR, listSessions, readSession, removeSession, writeSession } = await import("../src/state.ts");
 assert.ok(DATA_DIR.startsWith(home), "o teste não pode tocar nas sessões reais");
 
 const sessionsDir = join(DATA_DIR, "sessions");
@@ -48,4 +49,22 @@ test("id com caminho não escapa da pasta de sessões", () => {
   writeSession(session("../../fora"));
   assert.deepEqual(readdirSync(sessionsDir), ["fora.json"]);
   assert.equal(existsSync(join(home, ".claude", "fora.json")), false);
+});
+
+test("trava: só um dono por vez", async () => {
+  const path = process.platform === "win32" ? `\\\\.\\pipe\\rp-lock-${process.pid}` : join(home, "l.sock");
+  const first = await acquireLock(path);
+  assert.ok(first);
+  assert.equal(await acquireLock(path), undefined);
+  first.close();
+});
+
+test("trava: recupera socket deixado por processo morto", { skip: process.platform === "win32" }, async () => {
+  const path = join(home, "morto.sock");
+  const script = `require("node:net").createServer().listen(${JSON.stringify(path)}, () => process.kill(process.pid, "SIGKILL"))`;
+  spawnSync(process.execPath, ["-e", script]);
+  assert.ok(existsSync(path));
+  const lock = await acquireLock(path);
+  assert.ok(lock);
+  lock.close();
 });

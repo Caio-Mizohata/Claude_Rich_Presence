@@ -9,7 +9,7 @@
 ![Node.js 24+](https://img.shields.io/badge/Node.js-24+-3c873a?style=flat-square&logo=nodedotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?style=flat-square&logo=typescript&logoColor=white)
 ![Discord Rich Presence](https://img.shields.io/badge/Discord-Rich_Presence-5865f2?style=flat-square&logo=discord&logoColor=white)
-![Windows](https://img.shields.io/badge/Plataforma-Windows-0078d4?style=flat-square)
+![Windows e macOS](https://img.shields.io/badge/Plataforma-Windows%20%7C%20macOS-0078d4?style=flat-square)
 
 [O que aparece](#o-que-aparece) • [Configuração](#configuração) • [Como funciona](#como-funciona) • [Desenvolvimento](#desenvolvimento) • [Problemas](#problemas)
 
@@ -55,6 +55,12 @@ Você precisa do [Node.js 24+](https://nodejs.org), do Discord desktop aberto e 
 Crie um aplicativo no [portal de desenvolvedores](https://discord.com/developers/applications). O nome dele vira o título do status.
 
 ### 2. Preencha o `config.json`
+
+Copie o modelo e preencha com os seus dados. O `config.json` fica fora do Git.
+
+```bash
+cp config.example.json config.json
+```
 
 ```json
 {
@@ -148,7 +154,7 @@ npm run typecheck  # requer o TypeScript global: npm install -g typescript
 ```
 
 > [!NOTE]
-> O daemon só lê o código e o `config.json` ao iniciar. Depois de alterá-los, encerre o processo `node` que roda `src/daemon.ts`; a statusline inicia outro na próxima atualização.
+> O daemon só lê o código e o `config.json` ao iniciar. Depois de alterá-los, encerre o processo `node` que roda `src/daemon.ts` (no macOS, `pkill -f src/daemon.ts`); a statusline inicia outro na próxima atualização.
 
 ## Problemas
 
