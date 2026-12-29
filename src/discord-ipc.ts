@@ -1,6 +1,9 @@
 // Protocolo IPC do Discord: opcode int32LE + tamanho int32LE + JSON.
-import { connect, type Socket } from "node:net";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Decoded, Discord, Frame } from "./models/discord.ts";
 
 export const OP = { HANDSHAKE: 0, FRAME: 1, CLOSE: 2, PING: 3, PONG: 4 } as const;
@@ -39,13 +42,32 @@ function open(path: string): Promise<Socket> {
 }
 
 /**
+ * Onde o Discord cria o IPC: named pipes no Windows; no macOS, um socket na pasta temporária do usuário.
+ */
+function ipcDirs(): string[] {
+  if (process.platform === "win32") return ["\\\\?\\pipe\\"];
+  const dirs = [tmpdir()];
+  if (process.platform === "darwin") {
+    // TMPDIR pode faltar ou ter sido trocado no ambiente de quem iniciou o daemon
+    try {
+      dirs.push(execFileSync("getconf", ["DARWIN_USER_TEMP_DIR"], { encoding: "utf8" }).trim());
+    } catch {}
+  }
+  return dirs;
+}
+
+/**
  * Tenta abrir discord-ipc-0 até discord-ipc-9, porque o Discord usa o primeiro livre.
  */
 async function openPipe(): Promise<Socket> {
+  const dirs = ipcDirs();
   for (let i = 0; i < 10; i++) {
-    try {
-      return await open(`\\\\?\\pipe\\discord-ipc-${i}`);
-    } catch {}
+    for (const dir of dirs) {
+      try {
+        // join() estragaria o prefixo \\?\ do Windows
+        return await open(process.platform === "win32" ? `${dir}discord-ipc-${i}` : join(dir, `discord-ipc-${i}`));
+      } catch {}
+    }
   }
   throw new Error("Discord não está aberto (pipe discord-ipc não encontrado)");
 }

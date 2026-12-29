@@ -8,10 +8,12 @@ import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Session } from "../src/models/session.ts";
-import { LOCK_PIPE } from "../src/state.ts";
 
 const home = mkdtempSync(join(tmpdir(), "rp-home-"));
 const dataDir = join(home, ".claude", "rich-presence");
+// state.ts calcula LOCK_PIPE ao ser importado: a home falsa precisa vir antes.
+process.env.USERPROFILE = process.env.HOME = home;
+const { LOCK_PIPE } = await import("../src/state.ts");
 const sessionFile = join(dataDir, "sessions", "s1.json");
 const saved = (): Session => JSON.parse(readFileSync(sessionFile, "utf8"));
 
@@ -19,6 +21,7 @@ const saved = (): Session => JSON.parse(readFileSync(sessionFile, "utf8"));
 const lock = createServer((socket) => socket.on("error", () => {}).end());
 
 before(async () => {
+  mkdirSync(dataDir, { recursive: true });
   await new Promise<void>((resolve, reject) => {
     lock.once("error", (error: NodeJS.ErrnoException) => {
       if (error.code === "EADDRINUSE") resolve(); // o daemon do usuário já ocupa o pipe
@@ -27,7 +30,10 @@ before(async () => {
     lock.listen(LOCK_PIPE, resolve);
   });
 });
-beforeEach(() => rmSync(dataDir, { recursive: true, force: true }));
+// Não apaga dataDir inteiro: no macOS o socket da trava mora nele.
+beforeEach(() => {
+  for (const name of ["sessions", "daemon.log"]) rmSync(join(dataDir, name), { recursive: true, force: true });
+});
 after(() => {
   lock.close();
   rmSync(home, { recursive: true, force: true });

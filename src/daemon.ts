@@ -1,12 +1,11 @@
 import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { buildActivity } from "./activity.ts";
 import { connectDiscord } from "./discord-ipc.ts";
 import type { Discord } from "./models/discord.ts";
 import type { Session } from "./models/session.ts";
-import { DATA_DIR, listSessions, LOCK_PIPE, removeSession } from "./state.ts";
+import { acquireLock, DATA_DIR, listSessions, removeSession } from "./state.ts";
 import { sessionTokens } from "./tokens.ts";
 
 const INTERVAL: number = 15_000;
@@ -21,13 +20,13 @@ function log(message: string) {
 }
 
 // Instância única: se o pipe já está em uso, outro daemon está rodando.
-const lock = createServer((socket) => socket.on("error", () => {}).end());
-lock.on("error", () => process.exit(0));
-await new Promise<void>((resolve) => lock.listen(LOCK_PIPE, resolve));
+const lock = await acquireLock();
+if (!lock) process.exit(0);
 
 const { clientId, ...images } = JSON.parse(readFileSync(new URL("../config.json", import.meta.url), "utf8"));
 if (!clientId) {
   log("Preencha clientId em config.json");
+  lock.close();
   process.exit(1);
 }
 
@@ -70,4 +69,5 @@ while (true) {
   }
   await sleep(INTERVAL);
 }
+lock.close(); // remove o socket no macOS
 process.exit(0);
