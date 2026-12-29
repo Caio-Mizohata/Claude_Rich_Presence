@@ -1,0 +1,12 @@
+{
+  "name": "claude-rich-presence",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  }
+}
